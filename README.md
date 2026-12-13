@@ -109,7 +109,7 @@ Its thread-local destructor records thread exit. Run in the shell above.
     /workers.emplace_back/ {
       print "            if (i == 1) {"
       print "                entered.wait();"
-      print "                throw 73;"
+      print "                throw std::runtime_error(\"launch failed at worker 1\");"
       print "            }"
     }
     { print }
@@ -118,6 +118,8 @@ Its thread-local destructor records thread exit. Run in the shell above.
 #include "executor.h"
 #include <iostream>
 #include <latch>
+#include <stdexcept>
+#include <string_view>
 
 std::latch entered(1);
 bool exited = false;
@@ -131,17 +133,18 @@ int main() {
     auto transform = [](auto, auto, auto, std::stop_token token) {
         thread_local Exit mark;
         std::latch stopped(1);
-        std::stop_callback wake(token, [&] { stopped.count_down(); });
+        std::stop_callback wake(token, [&]() noexcept { stopped.count_down(); });
         entered.count_down();
         stopped.wait();
         return 0;
     };
     try {
         ordered::run(jobs, {2, 2, 2}, transform, [&](auto, auto) { ++consumed; });
-    } catch (int sentinel) {
-        std::cout << "sentinel=" << sentinel << " consumed=" << consumed
+    } catch (const std::runtime_error& error) {
+        std::cout << error.what() << " consumed=" << consumed
                   << " exited=" << exited << '\n';
-        return sentinel == 73 && consumed == 0 && exited ? 0 : 1;
+        const bool injected = std::string_view(error.what()) == "launch failed at worker 1";
+        return injected && consumed == 0 && exited ? 0 : 1;
     }
     return 1;
 }

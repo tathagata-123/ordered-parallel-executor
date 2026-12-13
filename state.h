@@ -30,7 +30,7 @@ struct State {
 
     State(std::span<const Job> input, Limits limits);
 
-    // Hold m for all transitions. After claim, copy the offset before unlocking.
+    // Hold m for plan, claim and retire. Build callback spans before unlocking.
     std::optional<Slot> plan() const;
     std::optional<std::size_t> claim(std::unique_lock<std::mutex>& lk);
     void retire();

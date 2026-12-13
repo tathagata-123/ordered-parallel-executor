@@ -79,12 +79,11 @@ void State::worker(const Transform& transform) noexcept {
                 return;
             }
             const auto i = *index;
-            const auto slot = i % slots.size();
-            const auto offset = slots[slot].offset;
+            const auto& job = jobs[i];
+            auto& slot = slots[i % slots.size()];
+            auto output = std::span(arena).subspan(slot.offset, job.cap);
             lk.unlock();
 
-            const auto& job = jobs[i];
-            auto output = std::span(arena).subspan(offset, job.cap);
             const auto used = transform(i, job.input, output, stop.get_token());
             if (used > job.cap) {
                 throw std::length_error("transform returned more than the job cap");
@@ -94,7 +93,7 @@ void State::worker(const Transform& transform) noexcept {
             if (error) {
                 return;
             }
-            slots[slot].used = used;
+            slot.used = used;
             lk.unlock();
             changed.notify_all();
         }
@@ -106,22 +105,23 @@ void State::worker(const Transform& transform) noexcept {
 void State::drain(const Consume& consume) {
     for (;;) {
         std::unique_lock lk(m);
+        if (retired == jobs.size()) {
+            return;
+        }
+        const auto i = retired;
+        const auto& slot = slots[i % slots.size()];
         changed.wait(lk, [&] {
-            return error || retired == jobs.size() ||
-                   (retired < issued && slots[retired % slots.size()].used.has_value());
+            return error || (i < issued && slot.used.has_value());
         });
-        if (error || retired == jobs.size()) {
+        if (error) {
             return;
         }
 
-        const auto i = retired;
-        const auto& slot = slots[i % slots.size()];
-        const auto offset = slot.offset;
-        const auto used = *slot.used;
+        const auto prefix = View(arena).subspan(slot.offset, *slot.used);
         lk.unlock();
 
         // The head keeps its slot and byte charge throughout the callback.
-        consume(i, View(arena).subspan(offset, used));
+        consume(i, prefix);
 
         lk.lock();
         if (error) {

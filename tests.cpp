@@ -2,7 +2,9 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <latch>
 #include <source_location>
+#include <thread>
 
 namespace {
 
@@ -97,6 +99,41 @@ void slot_reuse() {
     check(s.write == 2 && s.held == 2 && s.peak == 2);
 }
 
+void publish_empty() {
+    Job jobs[] = {{{}, 3}};
+    State s(jobs, {1, 1, 4});
+    s.worker([&](auto i, auto, auto output, auto token) {
+        check(i == 0 && output.size() == 3 && token == s.stop.get_token());
+        return 0;
+    });
+    check(!s.error && s.slots[0].used == 0);
+    check(s.issued == 1 && s.held == 3 && s.retired == 0);
+}
+
+void fail_blocked_claim() {
+    Job jobs[] = {{{}, 1}, {{}, 1}};
+    State s(jobs, {1, 1, 1});
+    {
+        std::unique_lock lk(s.m);
+        check(s.claim(lk) == 0);
+    }
+    const auto first = std::make_exception_ptr(1);
+    std::optional<std::size_t> result;
+    std::latch ready(1);
+    std::jthread waiter([&] {
+        std::unique_lock lk(s.m);
+        ready.count_down();
+        result = s.claim(lk);
+    });
+    ready.wait();
+    s.fail(first);
+    waiter.join();
+    check(!result && s.stop.stop_requested());
+    check(s.issued == 1 && s.held == 1 && s.retired == 0);
+    s.fail(std::make_exception_ptr(2));
+    check(s.error == first);
+}
+
 } // namespace
 
 int main() {
@@ -105,4 +142,6 @@ int main() {
     charged_wrap();
     empty_reset();
     slot_reuse();
+    publish_empty();
+    fail_blocked_claim();
 }

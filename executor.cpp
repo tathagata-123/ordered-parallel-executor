@@ -1,6 +1,7 @@
 #include "state.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace ordered::detail {
 
@@ -52,6 +53,51 @@ void State::retire() {
     ++retired;
     if (held == 0) {
         write = 0;
+    }
+}
+
+void State::fail(std::exception_ptr cause) noexcept {
+    {
+        std::lock_guard lk(m);
+        if (error || !cause) {
+            return;
+        }
+        error = cause;
+    }
+    changed.notify_all();
+    stop.request_stop();
+}
+
+void State::worker(const Transform& transform) noexcept {
+    try {
+        for (;;) {
+            std::unique_lock lk(m);
+            const auto index = claim(lk);
+            if (!index) {
+                return;
+            }
+            const auto i = *index;
+            const auto slot = i % slots.size();
+            const auto offset = slots[slot].offset;
+            lk.unlock();
+
+            const auto& job = jobs[i];
+            auto output = std::span(arena).subspan(offset, job.cap);
+            const auto used = transform(i, job.input, output, stop.get_token());
+            if (used > job.cap) {
+                throw std::length_error("transform returned more than the job cap");
+            }
+
+            lk.lock();
+            if (error) {
+                return;
+            }
+            slots[slot].used = used;
+            lk.unlock();
+            changed.notify_all();
+        }
+    } catch (...) {
+        fail(std::current_exception());
     }
 }
 

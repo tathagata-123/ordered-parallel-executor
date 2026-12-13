@@ -7,6 +7,7 @@
 #include <exception>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <vector>
 
 namespace ordered::detail {
@@ -25,6 +26,7 @@ struct State {
     std::mutex m;
     std::condition_variable changed;
     std::exception_ptr error;
+    std::stop_source stop;
 
     State(std::span<const Job> input, Limits limits);
 
@@ -32,6 +34,9 @@ struct State {
     std::optional<Slot> plan() const;
     std::optional<std::size_t> claim(std::unique_lock<std::mutex>& lk);
     void retire();
+
+    void fail(std::exception_ptr cause) noexcept;
+    void worker(const Transform& transform) noexcept;
 };
 
 } // namespace ordered::detail

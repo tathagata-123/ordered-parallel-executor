@@ -47,8 +47,9 @@ Read both sanitizer logs. The loop continues after a failed build or run.
 - **Worker failure during consumption** forces a worker to throw while the
   caller holds byte 42. The caller checks it again after stop. The internal
   case checks frozen storage and the public case checks rethrow.
-- **Worker first error** and **Consumer first error** check that a peer woken
-  by stop exits before the caller sees the original error, even if it throws too.
+- **Worker first error** and **Consumer first error** check that stop wakes a
+  peer and the caller catches the original error. The peer sets its marker just
+  before throwing. The partial-launch check below records thread exit.
 - **Ring traces and parked waiter** covers wrap, reset, empty publication and
   waking a blocked claim on error. **Serial comparison** checks complete output
   bytes, order, count and peak across 100 cases including `[6,5,5]`.
@@ -58,9 +59,10 @@ Read both sanitizer logs. The loop continues after a failed build or run.
 `ordered::run(jobs, Limits{workers, slots, bytes}, transform, consume)` is
 synchronous. All limits must be positive and both callbacks are required.
 Each `Job{input, cap}` has a read-only byte span and a maximum output length
-in `[1, B]`. Keep jobs, inputs and callbacks alive and inputs immutable until
-return or throw. No callback may retain a view, even in an exception, or depend
-on future admissions.
+in `[1, B]`. Keep jobs, inputs and callbacks alive until `run` returns or
+throws. Job descriptors and input bytes must stay unchanged throughout the
+call. The executor reads caps again after validation. No callback may retain
+a view, even in an exception, or depend on future admissions.
 
 - Concurrent `transform(index, input, output, stop_token)` calls each own a
   disjoint cap-sized span. Return the initialized prefix length. Exceeding

@@ -30,9 +30,9 @@ using Transform = std::function<std::size_t(
 using Consume = std::function<void(std::size_t, View)>;
 
 // Synchronous. Returns peak charged bytes including wrap padding.
-// The caller owns the immutable inputs, job descriptors and callbacks until
-// return or throw. Neither callback may depend on future admissions or let
-// a borrowed view escape, including through an exception.
+// The caller owns jobs, inputs and callbacks until return or throw.
+// Job descriptors and input bytes must stay unchanged. Neither callback may
+// depend on future admissions or let a view escape, even through an exception.
 std::size_t run(std::span<const Job> jobs, Limits limits,
                 const Transform& transform, const Consume& consume);
 

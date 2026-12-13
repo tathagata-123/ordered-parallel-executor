@@ -37,6 +37,7 @@ struct State {
 
     void fail(std::exception_ptr cause) noexcept;
     void worker(const Transform& transform) noexcept;
+    void drain(const Consume& consume);
 };
 
 } // namespace ordered::detail
